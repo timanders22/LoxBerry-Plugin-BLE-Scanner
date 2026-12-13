@@ -670,7 +670,7 @@ if ($bl_ist_post && isset($_POST['save'])) {
     $bl_merk('wlan_zuordnung');
 
     // ESPresense-Empfaenger in der Raumzuordnung (1.3.36, ab Werk aus). Ohne Raumzuordnung wird der
-    // Schalter trotzdem gespeichert und gemeldet, nicht verweigert (CLAUDE.md 4: melden, nicht blockieren).
+    // Schalter trotzdem gespeichert und gemeldet, nicht verweigert (Hausregeln 4: melden, nicht blockieren).
     $neu['espresense'] = isset($_POST['espresense']) ? '1' : '0';
     $bl_es_roh = isset($_POST['espresense_praefix']) ? $_POST['espresense_praefix'] : '';
     list($ok, $w) = bl_wert_pruefen('espresense_praefix', $bl_es_roh);
@@ -2364,7 +2364,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
 <p class="sm-hilfe"><?= bl_e($bl_lwer[$bl_l['art']]) ?></p>
 <p class="sm-hilfe"><?= bl_e(bl_t('TEXT.LOG_DATEI')) ?>: <span class="sm-mono"><?= bl_e($bl_l['datei']) ?></span>
 &middot; <?= (int) round(((int) @filesize($bl_l['datei'])) / 1024) ?> kB
-&middot; <?= bl_e(bl_t('TEXT.LOG_STAND')) ?> <?= $bl_lzeit ? bl_e(date('d.m.Y H:i:s', (int) $bl_lzeit)) : '&ndash;' ?>
+&middot; <?= bl_e(bl_t('TEXT.LOG_STAND')) ?> <?= $bl_lzeit ? bl_e(date('d.m.Y H:i:s', (int) $bl_lzeit)) : '&ndash;' ?>&#32;
 &middot; <?= bl_e(bl_t('TEXT.LOG_NEUESTE')) ?></p>
 <?php $bl_lzeilen = bl_log_ende($bl_l['datei'], $bl_l['art'] === 'dienst' ? 300 : 100); ?>
 <?php if ($bl_lzeilen) { ?>

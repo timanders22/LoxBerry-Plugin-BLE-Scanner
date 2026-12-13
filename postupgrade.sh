@@ -166,7 +166,7 @@ if [ -d "$SICHER" ]; then
         # Nur, wenn das Beiseitelegen oben scheiterte: dann nichts kopieren.
         FEHLT="(Konfiguration unvollstaendig, nicht zurueckgespielt)"
     elif cp -a "$SICHER/." "$PCONFIG/" 2>/dev/null; then
-        # Die WIRKUNG pruefen, nicht den Rueckgabewert (CLAUDE.md 2).
+        # Die WIRKUNG pruefen, nicht den Rueckgabewert (Hausregeln 2).
         # verlauf.csv bleibt aussen vor: es gehoert unter data/.
         FEHLT=$( { cd "$SICHER" && find . -type f ! -name verlauf.csv | while IFS= read -r f; do
                      cmp -s "$f" "$PCONFIG/$f" || printf '%s ' "${f#./}"

@@ -3457,7 +3457,7 @@ function bl_sicherung_pflicht()
  * 1.3.42: Die Beschreibung dieser Linie fuer das gemeinsame Sicherungsmodul.
  *
  * Kennzeichen: das bisherige ble_scanner_ng. Ein bestehendes gueltiges Kennzeichen bleibt (Entscheidung des
- * Hausherrn 18.11.2026, Frage 33 der Nacht: "Ich folge deinen Empfehlungen"; CLAUDE.md 4, bestehende Namen behalten
+ * Hausherrn 18.11.2026, Frage 33 der Nacht: "Ich folge deinen Empfehlungen"; Hausregeln 4, bestehende Namen behalten
  * ihre Bedeutung). Die Sicherungen 1.3.20 bis 1.3.41 trugen es als plugin = ble_scanner_ng in einem Kopf als Feld
  * unter "_", nicht als _plugin (gemessen 18.11.2026 an den Archiven 1.3.6 bis 1.3.41; 1.3.6 bis 1.3.19 lieferten
  * keine Datei, der Knopf endete mit "Too few arguments"). Der Uebersetzer (bl_sicherung_uebersetzer()) erkennt sie

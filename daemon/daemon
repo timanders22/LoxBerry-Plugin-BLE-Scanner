@@ -124,7 +124,7 @@ if [ "${BL_START_TROTZ_MARKE:-0}" != "1" ] && [ -f "$marke" ]; then
     # Last kann ein fork scheitern -, rechnet die Schale mit einer leeren
     # Zeichenkette, das Alter wird negativ, die Bedingung faellt durch, und der
     # Dienst startete mitten in der Aktualisierung. Ein Schutz faellt
-    # geschlossen aus (CLAUDE.md 4): ohne lesbare Uhr gilt die Marke. An
+    # geschlossen aus (Hausregeln 4): ohne lesbare Uhr gilt die Marke. An
     # Chromecast4lox 1.3.11 gemessen (Fall G3o), hier in den Faellen g5 und g8.
     jetzt=$(date +%s 2>/dev/null)
     case "$jetzt" in

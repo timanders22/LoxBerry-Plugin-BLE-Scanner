@@ -281,7 +281,7 @@ if [ "$ZU_SICHERN" = 1 ]; then
     if [ -f "$PDATA/verlauf.csv" ]; then
         cp -p "$PDATA/verlauf.csv" "$NEU/verlauf.csv" 2>/dev/null || CP_RC=$?
     fi
-    # Die WIRKUNG pruefen, nicht den Rueckgabewert allein (CLAUDE.md 2):
+    # Die WIRKUNG pruefen, nicht den Rueckgabewert allein (Hausregeln 2):
     # jede Datei byteweise in der neuen Sicherung.
     ABWEICHEND=""
     if [ -d "$PCONFIG" ]; then
