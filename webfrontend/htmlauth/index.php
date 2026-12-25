@@ -16,6 +16,13 @@
  * zurueck - wer 300 stehen hatte und 700 tippte, hatte danach 5.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('cloud_wahl' => 1, 'es_zu_alt' => 1, 'es_zu_links' => 1, 'es_zu_rechts' => 1, 'neu_kennung' => 2,
+    'neu_name' => 2, 'tag_abw' => 1, 'tag_aktiv' => 1, 'tag_alias' => 1, 'tag_alt' => 1, 'tag_batt' => 1, 'tag_bindkey' => 1,
+    'tag_bindkey_weg' => 1, 'tag_haus' => 1, 'tag_irk' => 1, 'tag_kennung' => 1, 'tag_klima' => 1, 'tag_klima_an' => 1,
+    'tag_name' => 1, 'tag_person' => 1, 'tag_ref' => 1, 'tag_weg' => 1, 'tts_ziel_art' => 1, 'tts_ziel_ein' => 1,
+    'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1, 'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1, 'wlan_zu_alt' => 1,
+    'wlan_zu_links' => 1, 'wlan_zu_rechts' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 
 require_once __DIR__ . '/bl_lib.php';
@@ -49,6 +56,9 @@ $bl_eingaben_form = '';
 $bl_beanstandet   = array();
 $bl_bean_tags     = array();
 $bl_ist_post = (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST');
+$bl_sb = require __DIR__ . '/schaubild_linie.php';
+$bl_sb_felder = bl_fmt() . '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild">';
+if (!$bl_ist_post) { schaubild_abruf($bl_sb, $bl_sb_felder); }
 
 /* ---------------------------------------------------------------- *
  * Die Einmalmeldung der vorigen Anfrage - NUR beim GET (seit 1.3.20, O4).
@@ -98,7 +108,7 @@ if ($bl_wache !== '') {
  * Ausgeschrieben, nicht gerechnet: hausstandard_pruefen.py sucht die
  * Positivliste als Literal. Dass sie damit von Leiste und Bereichs-ids
  * abweichen KANN, faengt die Pruefzeile "Reiter" im Reiter Test ab. */
-$bl_reiter = array('tab-settings', 'tab-mqtt', 'tab-loxone', 'tab-verlauf',
+$bl_reiter = array('tab-settings', 'tab-schaubild', 'tab-mqtt', 'tab-loxone', 'tab-verlauf',
                    'tab-test', 'tab-log');
 $bl_tab = 'tab-settings';
 if (isset($_POST['activetab']) && in_array((string) $_POST['activetab'], $bl_reiter, true)) {
@@ -294,7 +304,7 @@ function bl_tags_aus_post(&$mangel, $bestand = array(), &$bean = null)
                 $opt[$k] = $wert;
             }
         }
-        if (isset($opt['abw']) && (!ctype_digit($opt['abw']) || (int) $opt['abw'] < 5 || (int) $opt['abw'] > 3600)) {
+        if (isset($opt['abw']) && (preg_match('/^[0-9]+\z/', (string) $opt['abw']) !== 1 || (int) $opt['abw'] < 5 || (int) $opt['abw'] > 3600)) {
             $mangel[] = sprintf(bl_t('MANGEL.TAG_ABW'), $kennung, $opt['abw'],
                                 isset($vopt['abw']) ? $vopt['abw'] : '-');
             $bean[$i][] = 'abw';
@@ -434,6 +444,11 @@ function bl_tags_aus_post(&$mangel, $bestand = array(), &$bean = null)
 /* ============ Loxone-Vorlage herunterladen ============ */
 /* Sprachansagen, eigenes Formular. Die Testansage spricht immer. */
 /* 1.3.50: Testmeldung an SignalBot (Knopf unter den Sprachansagen) - wie die Testansage darunter. */
+if ($bl_ist_post && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($bl_sb_ok, $bl_sb_satz) = schaubild_absenden($bl_sb, $_POST);
+    if ($bl_sb_ok) { $bl_hinweis = $bl_sb_satz; } else { $bl_gescheitert[] = $bl_sb_satz; }
+    $bl_tab = 'tab-schaubild';
+}
 if ($bl_ist_post && isset($_POST['meld_test'])) {
     list($bl_at, $bl_ag) = bl_meld_test();
     if ($bl_at) { $bl_hinweis = bl_t('SIGNALMELDUNG.T_OK'); } else { $bl_fehler[] = $bl_ag; }
@@ -566,7 +581,7 @@ if ($bl_ist_post && isset($_POST['save'])) {
     $bl_merk('betriebsart');
 
     $neu['http_push']   = isset($_POST['http_push']) ? '1' : '0';
-    // 1.3.41 (G1/G2): Verbindung zum Miniserver - genau 'auto', '0' oder '1', sonst abgewiesen und gemeldet
+    // 1.3.41 (G1/G2): Verbindung zum Miniserver - genau 'auto', '0', '1' oder '2', sonst abgewiesen und gemeldet
     // (dieselbe Regel wie das Zurueckspielen, bl_wert_pruefen() Art 'genau').
     $bl_tls_roh = isset($_POST['tls']) ? $_POST['tls'] : null;
     list($ok, $w) = bl_wert_pruefen('tls', $bl_tls_roh);
@@ -1205,7 +1220,14 @@ if (class_exists('LBWeb', false)) {
 .sm-pre { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.85em;
     overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn {
     flex: 0 0 auto; min-width: 250px; text-align: center; display: inline-flex;
     align-items: center; justify-content: center; line-height: 1.25;
@@ -1281,6 +1303,8 @@ if (class_exists('LBWeb', false)) {
 
 <?php if ($bl_saved) { ?>
 <div class="sm-hinweis"><b><?= bl_e(bl_t('TEXT.GESPEICHERT')) ?></b> <?= bl_e($bl_hinweis) ?></div>
+<?php } elseif ($bl_hinweis !== '') { ?>
+<div class="sm-hinweis"><?= bl_e($bl_hinweis) ?></div>
 <?php } ?>
 <?php if ($bl_error !== '') { ?>
 <div class="sm-fehler"><b><?= bl_e(bl_t('TEXT.FEHLER')) ?></b> <?= $bl_error ?></div>
@@ -1332,6 +1356,8 @@ if (class_exists('LBWeb', false)) {
 <div class="sm-tabs">
 	<a class="sm-tab<?= $bl_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings"
 	   href="index.php?form=settings"><?= bl_e(bl_t('REITER.EINSTELLUNGEN')) ?></a>
+	<a class="sm-tab<?= $bl_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild"
+	   href="index.php?form=schaubild"><?= bl_e(bl_t('SCHAUBILD.REITER')) ?></a>
 	<a class="sm-tab<?= $bl_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt"
 	   href="index.php?form=mqtt">MQTT</a>
 	<a class="sm-tab<?= $bl_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone"
@@ -1513,11 +1539,13 @@ foreach ($bl_ms as $m) { if (!empty($m['verbindung']['widerspruch'])) { $bl_tls_
 <option value="auto"<?= $bl_tls_w === 'auto' ? ' selected' : '' ?>><?= bl_e(bl_t('TEXT.TLS_AUTO')) ?></option>
 <option value="0"<?= $bl_tls_w === '0' ? ' selected' : '' ?>><?= bl_e(bl_t('TEXT.TLS_AUS')) ?></option>
 <option value="1"<?= $bl_tls_w === '1' ? ' selected' : '' ?>><?= bl_e(bl_t('TEXT.TLS_EIN')) ?></option>
+<option value="2"<?= $bl_tls_w === '2' ? ' selected' : '' ?>><?= bl_e(bl_t('MSTLS.OPT_STRENG')) ?></option>
 <?php if (!bl_wert_tls($bl_tls_w)) { ?>
 <option value="<?= bl_e($bl_tls_w) ?>" selected><?= bl_e($bl_tls_w . ' ' . bl_t('TEXT.TLS_UNGUELTIG')) ?></option>
 <?php } ?>
 </select>
 <p class="sm-hilfe"><?= bl_e(bl_t('TEXT.TLS_HILFE')) ?></p>
+<p class="sm-hilfe"><?= bl_e(bl_t('MSTLS.HINWEIS')) ?></p>
 <?php if ($bl_tls_wider) { ?><div class="sm-warnung"><?= bl_e(bl_t('TEXT.TLS_WIDERSPRUCH')) ?></div><?php } ?>
 </div>
 <div class="sm-feld">
@@ -1860,6 +1888,12 @@ if ($bl_sich_warn) { ?>
   </form>
 </div>
 </div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-seite<?= $bl_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= bl_e(bl_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($bl_sb, $bl_sb_felder) ?>
+</div><!-- /tab-schaubild -->
 
 <!-- ================= Reiter: MQTT ================= -->
 <div class="sm-seite<?= $bl_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" id="tab-mqtt">
@@ -2424,6 +2458,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
     var kachelDienst = document.getElementById('bl-k-dienst');
     if (kachelDienst && window.fetch) {
         setInterval(function () {
+            if (document.hidden) { return; }
             fetch('bl_live.php', {credentials: 'same-origin'})
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
@@ -2455,6 +2490,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
     }
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if (class_exists('LBWeb', false)) {
     LBWeb::lbfooter();

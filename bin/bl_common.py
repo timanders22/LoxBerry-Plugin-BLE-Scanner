@@ -389,6 +389,8 @@ VORGABEN = {
     #    und die Vorwahl der Region im Bind-Key-Abruf aus der Xiaomi-Cloud (kein Geheimnis).
     "messwert_frist": "1800",
     "xiaomi_region": "de",
+    "schaubild_takt": "10",
+    "schaubild_steuern": "0",
 }
 
 # Erlaubte Schluessel der Zusatzangaben je Tag (viertes Feld der Tag-Zeile).

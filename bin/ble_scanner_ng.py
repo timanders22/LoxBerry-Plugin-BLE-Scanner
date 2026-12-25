@@ -28,7 +28,6 @@ import json
 import os
 import re
 import signal
-import ssl
 import subprocess
 import sys
 import threading
@@ -65,6 +64,7 @@ def mqtt_anmeldegrund(rc):
         return "Code %s" % rc
     return "Code %d: %s" % (code, MQTT_ANMELDUNG_TEXT.get(code, "unbekannter Grund"))
 import bl_beacon             # noqa: E402
+import ms_tls                # noqa: E402
 
 import logging               # noqa: E402
 import logging.handlers  # noqa: E402
@@ -803,7 +803,8 @@ class Mqtt:
 #
 # Seit 1.3.41 (Punkt G, Entscheidung des Hausherrn 11.11.2026, Bauart Dashboard
 # 0.9.44): die Verbindungsart kommt aus der Einstellung tls ("auto" = wie
-# LoxBerry, "0" = unverschluesselt, "1" = verschluesselt) und dem Eintrag des
+# LoxBerry, "0" = unverschluesselt, "1" = verschluesselt, "2" = nur mit
+# geprueftem Zertifikat) und dem Eintrag des
 # Miniservers in general.json. Anlass, gemessen am 11.11.2026: die
 # Miniserver-Firmware 17.3 leitet http://<IP>:80 mit 308 auf eine https-Adresse
 # unter dyndns.loxonecloud.com um; der LoxBerry fuehrt den Miniserver dort mit
@@ -814,10 +815,10 @@ class Mqtt:
 # ueber miniserver_liste() und ms_url(), der Oberflaeche ueber bl_miniserver()
 # und bl_ms_url().
 
-TLS_ERLAUBT = ("auto", "0", "1")
+TLS_ERLAUBT = ("auto", "0", "1", "2")
 
 TLS_UNGUELTIG = ("Die Einstellung 'Verbindung zum Miniserver' (tls) hat den ungueltigen Wert %r; erlaubt sind "
-                 "auto, 0 und 1. An den Miniserver wird nichts gesendet.")
+                 "auto, 0, 1 und 2. An den Miniserver wird nichts gesendet.")
 
 UMLEITUNG_TEXT = ("Der Miniserver verlangt eine verschluesselte Verbindung (Umleitung auf https). Im Reiter "
                   "Einstellungen 'Verbindung zum Miniserver' auf 'wie LoxBerry' oder 'verschluesselt (TLS)' "
@@ -846,16 +847,16 @@ def verbindungsart(wahl, ms):
     """(TLS ja/nein, Port) aus der Einstellung tls und dem Miniserver-Eintrag.
 
     "auto": TLS genau dann, wenn der LoxBerry https sagt (lb_sagt_https);
-    "1" immer, "0" nie. Jeder andere Wert wird nicht gedeutet: ValueError.
+    "1" und "2" immer, "0" nie. Jeder andere Wert wird nicht gedeutet: ValueError.
     Port bei TLS Porthttps (fehlt oder ungueltig: 443), sonst Port (fehlt oder
     ungueltig: 80). Ein bestehendes "0" bleibt unverschluesselt - den
     Widerspruch melden widerspruch_tls(), der Reiter Test und das Protokoll.
     """
-    # Nur genau "auto", "0" und "1" - die Konfiguration ist eine INI-Datei, ihre
+    # Nur genau "auto", "0", "1" und "2" - die Konfiguration ist eine INI-Datei, ihre
     # Werte sind Zeichenketten (dieselbe Regel wie bl_wert_tls() in bl_lib.php).
     if not isinstance(wahl, str) or wahl not in TLS_ERLAUBT:
         raise ValueError(TLS_UNGUELTIG % (wahl,))
-    tls = lb_sagt_https(ms) if wahl == "auto" else wahl == "1"
+    tls = lb_sagt_https(ms) if wahl == "auto" else wahl in ("1", "2")
     if tls:
         return True, _port_aus(ms.get("Porthttps"), 443)
     return False, _port_aus(ms.get("Port"), 80)
@@ -987,24 +988,6 @@ class KeineUmleitung(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def ms_ssl_kontext():
-    """SSL-Kontext fuer https zum Miniserver: verschluesselt, nicht beglaubigt.
-
-    Das Zertifikat des Miniservers lautet auf einen Namen unter
-    dyndns.loxonecloud.com, angesprochen wird er ueber die IP aus general.json
-    - die Namenspruefung muss daran scheitern (gemessen am 10.11.2026,
-    Raumklima 0.11.33). LoxBerry selbst schaltet die Pruefung fuer den
-    Miniserver ab (loxberry_io.php); Bauart Dashboard 0.9.44 (_ssl_kontext in
-    lox_client.py). Wer sich zwischen LoxBerry und Miniserver haengen kann,
-    koennte sich als Miniserver ausgeben - im eigenen Netz die uebliche
-    Abwaegung, die Hilfe sagt es.
-    """
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
-
-
 def http_push(ms, name, wert, zeitgrenze=4):
     """Virtuellen Eingang am Miniserver setzen.
 
@@ -1036,11 +1019,11 @@ def http_push(ms, name, wert, zeitgrenze=4):
     # build_opener ersetzt nur die beiden genannten Handler; die Proxy-Regel aus
     # der Umgebung bleibt wie bei urlopen() bis 1.3.40.
     handler = [KeineUmleitung()]
-    if ms["tls"]:
-        handler.append(urllib.request.HTTPSHandler(context=ms_ssl_kontext()))
-    oeffner = urllib.request.build_opener(*handler)
     try:
-        with oeffner.open(anfrage, timeout=zeitgrenze):
+        if ms["tls"]:
+            handler.append(urllib.request.HTTPSHandler(
+                context=ms_tls.kontext(ms["adresse"], ms["port"], ms.get("wahl") == "2", log, zeitgrenze)))
+        with urllib.request.build_opener(*handler).open(anfrage, timeout=zeitgrenze):
             return True, "", False
     except urllib.error.HTTPError as fehler:
         if umleitung_erkannt(fehler):
@@ -1054,8 +1037,8 @@ def http_push(ms, name, wert, zeitgrenze=4):
             return False, ("HTTP 404 - der Miniserver kennt den virtuellen Eingang "
                            "nicht. Ist die Vorlage eingelesen?"), False
         return False, "HTTP {0}".format(fehler.code), False
-    except urllib.error.URLError as fehler:
-        grund = getattr(fehler, "reason", fehler)
+    except (urllib.error.URLError, OSError) as fehler:
+        grund = fehler.reason if isinstance(fehler, urllib.error.URLError) else fehler
         nr = getattr(grund, "errno", None)
         if nr == errno.ECONNREFUSED:
             return False, ("Verbindung abgewiesen - der Miniserver ist erreichbar, "

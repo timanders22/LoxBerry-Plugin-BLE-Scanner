@@ -884,19 +884,23 @@ def alles_pruefen():
             ("auto", ohne_https, (False, 80), "LoxBerry http"),
             ("auto", {"Port": "80"}, (False, 80), "LoxBerry ohne Angabe"),
             ("0", gemessen, (False, 80), "LoxBerry https"),
+            ("2", gemessen, (True, 443), "nur mit geprüftem Zertifikat"),
+            ("2", ohne_https, (True, 443), "LoxBerry http"),
             ("1", ohne_https, (True, 443), "LoxBerry http, ohne Porthttps"),
             ("1", dict(gemessen, Porthttps="8443"), (True, 8443), "Porthttps 8443"),
             ("1", dict(gemessen, Porthttps="x"), (True, 443), "Porthttps ungültig"),
             ("1", dict(gemessen, Porthttps="70000"), (True, 443), "Porthttps zu groß"),
             ("0", dict(gemessen, Port=""), (False, 80), "Port leer")):
         p.gleich(G, "verbindungsart(tls=%s, %s)" % (wahl, was), _bv.verbindungsart(wahl, ms_v), soll)
-    for falsch in ("ja", "", " 1", "AUTO", "true", 1, None):
+    for falsch in ("ja", "", " 1", "AUTO", "true", 1, 2, "3", None):
         try:
             _bv.verbindungsart(falsch, gemessen)
             abgewiesen = False
         except ValueError:
             abgewiesen = True
         p.merke(G, "tls=%r wird abgewiesen, nicht gedeutet" % (falsch,), abgewiesen)
+    for gut, text in _bv.ms_tls.selbsttest():
+        p.merke(G, "Zertifikat: " + text, gut)
     p.gleich(G, "Adresse mit TLS", _bv.ms_url({"tls": True, "adresse": "192.0.2.10", "port": 443}, "/dev/sps/io/a/1"),
              "https://192.0.2.10:443/dev/sps/io/a/1")
     p.gleich(G, "Adresse ohne TLS", _bv.ms_url({"tls": False, "adresse": "192.0.2.10", "port": 80}, "dev/sps/io/a/1"),

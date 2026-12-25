@@ -6,7 +6,9 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * laufen darueber, in allen Linien gleich (Auftrag des Hausherrn 12.11.2026); diese Linie uebergibt nur ihre
  * Beschreibung (bl_sicherung_beschreibung()). Antwortet als Einstieg mit 403. */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.3.50, Regeln/07)
+require_once __DIR__ . '/ms_tls.php';
 require_once __DIR__ . '/uhrabgleich.php';   // gemeinsames Uhrmodul (Frage 95), Abschrift von Werkzeuge/gemeinsam/uhrabgleich.php
 /**
  * BLE-Scanner NG - gemeinsame Hilfsfunktionen
@@ -305,6 +307,8 @@ function bl_defaults()
         // Gruppe 33 (1.3.29): Frist der Messwerte (s) und Vorwahl der Region im Bind-Key-Abruf
         'messwert_frist'          => '1800',
         'xiaomi_region'           => 'de',
+        'schaubild_takt'          => '10',
+        'schaubild_steuern'       => '0',
     );
 }
 
@@ -322,7 +326,7 @@ function bl_schluessel_spaeter()
                  // 1.3.41: eine Sicherung bis 1.3.40 kennt tls nicht - beim Zurueckspielen gilt dann 'auto'.
                  'tls',
                  // 1.3.45: eine Sicherung bis 1.3.44 kennt haus_klima nicht - es gilt die Werkseinstellung (aus).
-                 'haus_klima');
+                 'haus_klima', 'schaubild_takt', 'schaubild_steuern');
 }
 
 /**
@@ -348,7 +352,7 @@ function bl_regeln()
         'themenpraefix'      => array('muster', '/^[A-Za-z0-9_-]+$/'),
         'mqtt'               => array('schalter'),
         'http_push'          => array('schalter'),
-        'tls'                => array('genau', array('auto', '0', '1')),    // 1.3.41, bl_wert_tls()
+        'tls'                => array('genau', array('auto', '0', '1', '2')),    // 1.3.41, bl_wert_tls()
         'loxberry_id'        => array('text'),
         'intervall'          => array('zahl', 2, 600),
         'abwesenheit_nach'   => array('zahl', 5, 3600),
@@ -392,6 +396,8 @@ function bl_regeln()
         'irk_aufloesen'           => array('schalter'),
         'messwert_frist'          => array('zahl', 300, 21600),
         'xiaomi_region'           => array('wahl', array('de', 'cn', 'i2', 'ru', 'sg', 'us', 'alle')),
+        'schaubild_takt'          => array('zahl', 5, 60),
+        'schaubild_steuern'       => array('schalter'),
     );
 }
 
@@ -557,7 +563,7 @@ function bl_tag_pruefen($t)
         if ($v === '') {
             continue;
         }
-        if ($k === 'abw' && (!ctype_digit($v) || (int) $v < 5 || (int) $v > 3600)) {
+        if ($k === 'abw' && (preg_match('/^[0-9]+\z/', (string) $v) !== 1 || (int) $v < 5 || (int) $v > 3600)) {
             return array(null, 'opt.abw');
         }
         if ($k === 'ref' && (!bl_ganzzahl($v) || (int) $v > 0 || (int) $v < -120)) {
@@ -1675,13 +1681,13 @@ function bl_mqtt_autostart()
 }
 
 /**
- * Ist tls ein erlaubter Wert? Nur genau 'auto', '0' und '1' (seit 1.3.41, Punkt G1) - kein 1, kein true,
+ * Ist tls ein erlaubter Wert? Nur genau 'auto', '0', '1' und '2' (seit 1.3.41, Punkt G1) - kein 1, kein true,
  * kein " 1", kein ''. Dieselbe Regel wie verbindungsart() in bin/ble_scanner_ng.py und 'genau' in
  * bl_wert_pruefen() (Formular, Zurueckspielen).
  */
 function bl_wert_tls($w)
 {
-    return is_string($w) && in_array($w, array('auto', '0', '1'), true);
+    return is_string($w) && in_array($w, array('auto', '0', '1', '2'), true);
 }
 
 /** Ein Port aus general.json: 1 bis 65535 in Ziffern, sonst der Ersatz (wie _port_aus() im Dienst). */
@@ -1713,7 +1719,7 @@ function bl_ms_verbindung(array $ms, $wahl)
     if (!bl_wert_tls($wahl)) {
         return $aus;
     }
-    $aus['tls'] = $wahl === 'auto' ? $lb_https : ($wahl === '1');
+    $aus['tls'] = $wahl === 'auto' ? $lb_https : ($wahl === '1' || $wahl === '2');
     if ($aus['tls']) {
         $aus['port'] = bl_ms_port(isset($ms['Porthttps']) ? $ms['Porthttps'] : null, 443);
     }
@@ -1735,17 +1741,17 @@ function bl_ms_url(array $m, $pfad)
 /**
  * Die Optionen fuer stream_context_create() eines Miniserver-Aufrufs (seit 1.3.41). Keiner Umleitung wird
  * gefolgt: PHP truege die Kopfzeilen samt Authorization an die Adresse aus der Location (Bauart Raumklima
- * rk_holen()). Mit TLS wird das Zertifikat nicht beglaubigt - es lautet auf einen Namen unter
- * dyndns.loxonecloud.com, angesprochen wird die IP (gemessen 10.11.2026, Raumklima 0.11.33); LoxBerry selbst
- * schaltet die Pruefung fuer den Miniserver ab (loxberry_io.php). Dieselbe Abwaegung wie ms_ssl_kontext()
- * im Dienst.
+ * rk_holen()). Mit TLS prueft ms_tls.php das Zertifikat; null heisst, die Einstellung verlangt ein geprueftes
+ * und es liess sich nicht pruefen.
  */
 function bl_ms_kontext(array $m, $kopf, $frist = 5)
 {
     $o = array('http' => array('method' => 'GET', 'header' => $kopf, 'timeout' => $frist,
                                'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 1));
     if ($m['tls'] === true) {
-        $o['ssl'] = array('verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true);
+        $w = mstls_weg(bl_ms_url($m, ''), $m['verbindung']['wahl'] === '2', $frist);
+        if ($w['fehler'] === 'streng') { return null; }
+        $o['ssl'] = $w['ssl'];
     }
     return $o;
 }
@@ -2336,7 +2342,7 @@ function bl_verlauf_lesen($stunden = 24, $hoechstens = 20000)
             continue;
         }
         $t = explode(';', $zeile, 5);
-        if (count($t) < 4 || !ctype_digit($t[0])) {
+        if (count($t) < 4 || preg_match('/^[0-9]+\z/', (string) $t[0]) !== 1) {
             continue;
         }
         $eintrag = array('zeit' => (int) $t[0], 'zweig' => $t[1],
@@ -2936,6 +2942,17 @@ function bl_ansage_schluessel()
 function bl_ansage_vorgaben()
 {
     return array('tts' => ansage_werk_block(), 'ansage_regeln' => ansage_regeln_vorgaben(), 'ansage_haken' => array('ausfall' => 1), 'meldung' => meld_vorgaben(bl_meld_haken_vorgabe(), bl_meld_haken_vorgabe()), 'ansage_token_herkunft' => array(), 'ansage_aus_datei' => 0);
+}
+
+/** Der Satz, warum ein Schluessel der Sprachansagen nicht gilt (nie ein Wert); ohne Kennung des Moduls der allgemeine Satz. */
+function bl_ansage_warum($k, $w)
+{
+    $g = '';
+    if ($k === 'tts' && is_array($w)) { ansage_wert_pruefen(ansage_sicherung_bereinigen($w), $g, bl_ansage_modi()); }
+    if ($k === 'ansage_regeln' && is_array($w)) { ansage_regeln_wert($w, $g); }
+    if ($g === '') { return bl_t('ANSAGEPLUGIN.M_FEHL'); }
+    $t = ansage_kennung_text($g, bl_ansage_k());
+    return strpos($t, $k . '.') === 0 ? $t : $k . ': ' . $t;
 }
 
 /** Wertpruefung fuer die Sprachansagen: null = nicht meine Schluessel, sonst tauglich ja/nein. */
@@ -3605,7 +3622,7 @@ function bl_sicherung_pruefen($k, $w, $neu = null, $roh = null)
     }
     $aw = bl_ansage_wert($k, $w);
     if ($aw !== null) {
-        return $aw ? '' : bl_t('ANSAGEPLUGIN.M_FEHL');
+        return $aw ? '' : bl_e(bl_ansage_warum((string) $k, $w));
     }
     $e = bl_wert_pruefen((string) $k, $w);
     return $e[0] ? '' : sprintf(bl_t('TEXT.SICH_WERT'), (string) $k, $e[2]);

@@ -1128,6 +1128,8 @@ function bl_pruefzeilen($cfg, $tags)
     // --- Pflichtzeilen der eigenen Oberflaeche (seit 1.3.20, Regeln/04; O7)
     list($ok, $meldung) = bl_reiter_lage();
     $zeilen[] = bl_zeile(bl_t('PRUEF.REITER'), $ok, $meldung);
+    list($ok, $meldung) = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    $zeilen[] = bl_zeile(bl_t('SCHAUBILD.PRUEFUNG'), $ok, $meldung);
     list($ok, $meldung) = bl_aktiv_lage();
     $zeilen[] = bl_zeile(bl_t('PRUEF.AKTIV'), $ok, $meldung);
     list($ok, $meldung) = bl_konfig_lage();
@@ -1251,6 +1253,11 @@ function bl_pruefzeilen($cfg, $tags)
             $bl_vz[] = $m['name'] . ': ' . $bl_satz;
         }
         $zeilen[] = bl_zeile(bl_t('PRUEF.VERBINDUNG'), $bl_vok, implode("\n", $bl_vz));
+        foreach ($bl_vms as $m) {
+            if ($m['tls'] === null) { continue; }
+            list($bl_zs, $bl_zt) = mstls_pruefzeile($m['adresse'], $m['port'], $m['tls'], $m['verbindung']['wahl'] === '2', 'bl_t');
+            $zeilen[] = bl_zeile(bl_t('MSTLS.PRUEF'), $bl_zs < 0 ? null : $bl_zs === 1, $m['name'] . ': ' . $bl_zt);
+        }
     }
     // G4 (seit 1.3.41): hat der letzte Versuch des HTTP-Wegs eine Umleitung auf https getroffen? Die Zeile steht
     // nur in diesem Fall; der Dienst schreibt dann umleitung=1 ins Abbild.
@@ -1700,7 +1707,12 @@ function bl_test_ausfuehren($was, $zusatz = '')
                     $kopf .= 'Authorization: Basic '
                            . base64_encode($m['user'] . ':' . $m['pass']) . "\r\n";
                 }
-                $ctx = stream_context_create(bl_ms_kontext($m, $kopf, 5));
+                $bl_ko = bl_ms_kontext($m, $kopf, 5);
+                if ($bl_ko === null) {
+                    $t .= '  ' . bl_t('MSTLS.E_STRENG') . "\n\n";
+                    continue;
+                }
+                $ctx = stream_context_create($bl_ko);
                 // Seit 1.3.19 ueber fopen und stream_get_meta_data (Muster 14 der
                 // Nachlese): die magische Kopfzeilenvariable, die file_get_contents
                 // hinterlaesst, meldet PHP 8.5 schon beim Uebersetzen als

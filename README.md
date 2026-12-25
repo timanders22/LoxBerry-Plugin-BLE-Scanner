@@ -1,11 +1,24 @@
 # LoxBerry-Plugin BLE-Scanner NG
 
-Version 1.3.52
+Version 1.3.53
 
 Erkennt Bluetooth-Low-Energy-Geräte in Reichweite und meldet dem Loxone
 Miniserver, ob ein hinterlegter Tag anwesend ist — samt Signalstärke,
 Zeitstempel und, wo das Gerät sie mitsendet, Temperatur, Luftfeuchte und
 Batteriestand. Typischer Einsatz: Schlüsselanhänger als Anwesenheitserkennung.
+
+## Neu in 1.3.53
+
+- **Neuer Reiter „Schaubild“:** Er zeigt die Anwesenheit je Tag über 24 Stunden, den Empfang beim Kommen und Gehen mit den beiden Schwellen und die kurzen Aussetzer mit der Frist „Abwesend nach“. Schwellen und Frist lassen sich im Bild ziehen und übernehmen. Testmodus, Kalibrierung und Batterielauf sind dort ab Werk gesperrt; der Probelauf zeigt, was gesendet würde, und darunter stehen die letzten 20 Befehle.
+- Die Live-Ansicht fragt nur noch ab, solange die Seite sichtbar ist.
+- **Berichtigt – Entfernen eines anderen Plugins:** LoxBerry ruft beim Entfernen eines Plugins auch die Entfernungsskripte der Plugins auf, deren Name gleich beginnt. Dieses Plugin prüft jetzt, ob es selbst gemeint ist, und tut sonst nichts.
+- Das Entfernungsskript erkennt das LoxBerry-Verzeichnis nur noch an, wenn darin `config/system/general.json` liegt.
+- Eingaben, die nur aus Ziffern bestehen dürfen, werden ohne die PHP-Erweiterung `ctype` geprüft.
+- **Berichtigt:** „Testmeldung senden“ und „Testansage“ zeigen ihre Erfolgsmeldung; bisher blieb sie aus.
+- Beschriftungen sind mit ihrem Eingabefeld verbunden: Ein Klick auf den Text setzt den Cursor in das Feld, und ein Vorleseprogramm nennt es.
+- Kommt ein Eingabewert als Liste statt als Text, antwortet das Plugin mit „400“ und einer Erklärung statt mit einer PHP-Meldung.
+- **Neu – Zertifikat des Miniservers:** Ist die Verbindung zum Miniserver verschlüsselt, prüft das Plugin jetzt dessen Zertifikat: anerkannte Stelle und Loxone-Name des Miniservers. Lässt es sich nicht prüfen, verbindet das Plugin wie bisher und meldet es im Protokoll und im Reiter *Test*. Wer das nicht will, wählt unter *Einstellungen* → *Verbindung zum Miniserver* „verschlüsselt, nur mit geprüftem Zertifikat“; dann sendet der HTTP-Weg in diesem Fall nichts.
+- Reiter *Test*: Ist ein Eintrag der Sprachausgabe ungültig, nennt die Prüfzeile ihn samt Grund. Bisher stand dort nur, dass die Ansage aus ist.
 
 ## Neu in 1.3.52
 
@@ -1560,8 +1573,7 @@ Anlage sendet nach dem Update nichts Neues.
 | `postroot.sh` | läuft als root; legt den Bluetooth-Helfer in `/usr/local/sbin` ab |
 | `sudoers/sudoers` | sudo-Regel auf genau diesen Helfer, ohne Argumente |
 
-Die Sprachdateien werden aus **einer** Tabelle erzeugt:
-`Werkzeuge/ble_sprache_erzeugen.py`. Wer einen Text ändert, ändert ihn dort.
+Beide Sprachdateien werden direkt gepflegt; jeder Schlüssel steht in beiden.
 
 ## Voraussetzungen
 

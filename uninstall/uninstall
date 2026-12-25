@@ -24,6 +24,12 @@ case "$3" in
         fi ;;
 esac
 
+# plugininstall.pl ruft beim Entfernen jedes data/system/uninstall/<name>* auf; $2 ist der Name des entfernten Plugins.
+if [ -n "$2" ] && [ "$2" != "ble_scanner_ng" ]; then
+    echo "<INFO> Deinstallation von '$2' - dieses Skript gehoert zu 'ble_scanner_ng' und tut nichts."
+    exit 0
+fi
+
 PTEMPDIR=$1   # NICHT der Auspackordner: $1 ist eine zehnstellige Zufallskennung; der Ordner steht in $6
               # bzw. im Arbeitsverzeichnis (Regeln/06 Z. 276-277; Gruppe 13, E4). Unbenutzt.
 PSHNAME=$2
@@ -62,7 +68,7 @@ lb_wurzel_suchen() {
     return 1
 }
 BASE=${5:-$LBHOMEDIR}
-if [ -z "$BASE" ] || [ ! -d "$BASE/config/plugins" ] || [ ! -d "$BASE/data/plugins" ]; then
+if [ -z "$BASE" ] || [ ! -d "$BASE/config/plugins" ] || [ ! -d "$BASE/data/plugins" ] || [ ! -f "$BASE/config/system/general.json" ]; then
     BASE=$(lb_wurzel_suchen)
 fi
 
