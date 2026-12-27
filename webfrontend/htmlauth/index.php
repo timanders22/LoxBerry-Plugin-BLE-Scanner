@@ -35,6 +35,11 @@ if ($bl_home !== '' && file_exists($bl_home . '/libs/phplib/loxberry_system.php'
     $bl_p = bl_paths();
 }
 
+/* Vor jedem Lesen und Schreiben der Einstellungen. */
+$bl_geheilt = bl_zweitschriften_heilen();
+$bl_geheilt_satz = trim(($bl_geheilt['geheilt'] ? sprintf(bl_t('TEXT.ZWEIT_GEHEILT'), implode(', ', $bl_geheilt['geheilt'])) : '')
+    . ' ' . ($bl_geheilt['fehler'] ? sprintf(bl_t('TEXT.ZWEIT_FEHLER'), implode(', ', $bl_geheilt['fehler'])) : ''));
+
 $bl_saved   = false;
 $bl_hinweis = '';
 $bl_error   = '';
@@ -769,8 +774,8 @@ if ($bl_ist_post && isset($_POST['save'])) {
         // jedes Speichern ihn ungefragt - auch wenn er bewusst angehalten war.
         if (bl_dienst_pid() > 0) {
             bl_dienst('restart');
-            $bl_hinweis = bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET')
-                                          : bl_t('TEXT.DIENST_LAEUFT_NICHT');
+            $bl_hinweis = bl_dienst_sperre() ?: (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET')
+                                          : bl_t('TEXT.DIENST_LAEUFT_NICHT'));
         } else {
             $bl_hinweis = bl_t('TEXT.DIENST_WAR_AUS');
         }
@@ -842,8 +847,8 @@ if ($bl_ist_post && isset($_POST['save_mqtt'])) {
             bl_dienst('restart');
             // Wie im Handler "Einstellungen": die Wirkung fragen, nicht den
             // Aufruf melden (seit 1.3.20, Pruefung 29.09.2026, C10).
-            $bl_hinweis = bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET')
-                                          : bl_t('TEXT.DIENST_LAEUFT_NICHT');
+            $bl_hinweis = bl_dienst_sperre() ?: (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET')
+                                          : bl_t('TEXT.DIENST_LAEUFT_NICHT'));
         } else {
             $bl_hinweis = bl_t('TEXT.DIENST_WAR_AUS');
         }
@@ -934,7 +939,7 @@ if ($bl_ist_post && isset($_POST['bl_zurueck'])) {
             // Den Dienst nachziehen und sagen, was mit ihm geschah (Regeln/05).
             if (bl_dienst_pid() > 0) {
                 bl_dienst('restart');
-                $h[] = bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET') : bl_t('TEXT.DIENST_LAEUFT_NICHT');
+                $h[] = bl_dienst_sperre() ?: (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET') : bl_t('TEXT.DIENST_LAEUFT_NICHT'));
             } else {
                 $h[] = bl_t('TEXT.DIENST_WAR_AUS');
             }
@@ -1038,7 +1043,7 @@ if ($bl_ist_post && isset($_POST['cloud_nehmen'])) {
         // Der Dienst liest bindkey.json beim Start und beim Neueinlesen - nachziehen, wenn er lief.
         if (bl_dienst_pid() > 0) {
             bl_dienst('restart');
-            $bl_hinweis .= ' ' . (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET') : bl_t('TEXT.DIENST_LAEUFT_NICHT'));
+            $bl_hinweis .= ' ' . (bl_dienst_sperre() ?: (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET') : bl_t('TEXT.DIENST_LAEUFT_NICHT')));
         }
         list($bl_cfg, $bl_tags, $bl_altformat) = bl_config_read();
     } else {
@@ -1094,7 +1099,7 @@ if ($bl_ist_post && isset($_POST['cloud_mehrere'])) {
             require_once __DIR__ . '/bl_test.php';
             if (bl_dienst_pid() > 0) {
                 bl_dienst('restart');
-                $bl_hinweis .= ' ' . (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET') : bl_t('TEXT.DIENST_LAEUFT_NICHT'));
+                $bl_hinweis .= ' ' . (bl_dienst_sperre() ?: (bl_dienst_pid() ? bl_t('TEXT.DIENST_NEU_GESTARTET') : bl_t('TEXT.DIENST_LAEUFT_NICHT')));
             }
             list($bl_cfg, $bl_tags, $bl_altformat) = bl_config_read();
         }
@@ -1124,7 +1129,7 @@ if ($bl_ist_post) {
         bl_pruefzeilen_vergessen();
     }
     $bl_einmal_neu = array(
-        'saved' => $bl_saved, 'hinweis' => $bl_hinweis, 'error' => $bl_error,
+        'saved' => $bl_saved, 'hinweis' => trim($bl_hinweis . ' ' . $bl_geheilt_satz), 'error' => $bl_error,
         'fehler' => $bl_fehler, 'gescheitert' => $bl_gescheitert,
         'test_titel' => $bl_test_titel, 'test_text' => $bl_test_text,
         'such' => is_array($bl_such) ? $bl_such : null,
@@ -1301,6 +1306,9 @@ if (class_exists('LBWeb', false)) {
 </style>
 <div class="sm-wrap">
 
+<?php if ($bl_geheilt_satz !== '') { ?>
+<div class="sm-warnung"><?= bl_e($bl_geheilt_satz) ?></div>
+<?php } ?>
 <?php if ($bl_saved) { ?>
 <div class="sm-hinweis"><b><?= bl_e(bl_t('TEXT.GESPEICHERT')) ?></b> <?= bl_e($bl_hinweis) ?></div>
 <?php } elseif ($bl_hinweis !== '') { ?>

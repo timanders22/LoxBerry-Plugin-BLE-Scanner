@@ -5,6 +5,8 @@
 # [upgrade_daten] upgrade_daten.sh (neben diesem Skript) den ganzen Datenordner.
 UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
 [ -f "$(dirname "$0")/upgrade_daten.sh" ] || { echo "<FAIL> Der Baustein upgrade_daten.sh fehlt neben $(basename "$0") - das Paket ist unvollstaendig, nichts angefasst."; exit 2; }
+# [upgrade_daten] Einstellungen und Dienstmerker festhalten; nach einem abgebrochenen Update zuerst dessen Stand herstellen.
+. "$(dirname "$0")/upgrade_daten.sh" && upgrade_daten_anfang "$UPGD_ORDNER" "$UPGD_WURZEL" "$(dirname "$0")"
 
 COMMAND=$0    # Zero argument is shell command
 PTEMPDIR=$1   # NICHT der Auspackordner: $1 ist eine zehnstellige Zufallskennung; der Ordner steht in $6
@@ -354,7 +356,10 @@ NETZ_ZIEL="$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.ble_scanner_ng.cfg"
 # 3. "<INFO> Zweitschrift der Einstellungen angelegt." stand auch dann im
 #    Protokoll, wenn gar nichts kopiert worden war (im zweiten Lauf der
 #    Messung d1 belegt) - eine Erfolgsmeldung ohne Wirkung.
-if bl_cfg_traegt_inhalt "$NETZ_QUELLE"; then
+# Nach einem abgebrochenen Update liegt dort die mitgelieferte Datei; sie ersetzt eine Zweitschrift mit eigenen Angaben nicht.
+BL_WERK="${6:-$(pwd)}/config/ble_scanner_ng.cfg"
+if bl_cfg_traegt_inhalt "$NETZ_QUELLE" && ! { bl_cfg_ist_vorgabe "$NETZ_QUELLE" "$BL_WERK" \
+        && bl_cfg_traegt_inhalt "$NETZ_ZIEL" && ! bl_cfg_ist_vorgabe "$NETZ_ZIEL" "$BL_WERK"; }; then
     if zs_hinlegen "$NETZ_QUELLE" "$NETZ_ZIEL"; then
         echo "<INFO> Zweitschrift der Einstellungen angelegt ($NETZ_ZIEL)."
     else
@@ -366,7 +371,7 @@ if bl_cfg_traegt_inhalt "$NETZ_QUELLE"; then
         fi
     fi
 elif [ -f "$NETZ_ZIEL" ]; then
-    echo "<WARNING> $NETZ_QUELLE traegt keinen lesbaren Inhalt - die vorhandene"
+    echo "<WARNING> $NETZ_QUELLE traegt keine eigenen Einstellungen - die vorhandene"
     echo "<WARNING> Zweitschrift bleibt unveraendert ($NETZ_ZIEL)."
 else
     echo "<INFO> Keine lesbaren Einstellungen vorhanden - keine Zweitschrift angelegt."
@@ -374,9 +379,18 @@ fi
 
 # V1 (Gruppe 13): Zweitschrift von irk.json neben den Konfigurationsordner - wie die der Konfiguration, aber 0600
 # (Identitaetsschluessel). Nur eine Datei, die als JSON-Objekt beginnt und endet; sonst bleibt die bisherige.
+# Leere Schluesseltabelle neben gefuellter Zweitschrift: Wer die Schluessel im Formular loescht, leert beide. Das gilt nur, wenn
+# die installierte Fassung die Zweitschrift schon beim Speichern mitzieht.
+bl_schluessel_verloren() {   # $1 Dateiname
+    ! grep -q '"' "$NETZ_CFG/$1" 2>/dev/null \
+        && bl_json_objekt "$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.$1" && grep -q '"' "$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.$1" \
+        && grep -qF "bl_zweitschrift_ziehen('$1'" "$NETZ_BASE/webfrontend/htmlauth/plugins/$NETZ_PDIR/bl_lib.php" 2>/dev/null
+}
 NETZ_IRK="$NETZ_CFG/irk.json"
 NETZ_IRK_ZIEL="$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.irk.json"
-if bl_json_objekt "$NETZ_IRK"; then
+if bl_schluessel_verloren irk.json; then
+    echo "<WARNING> irk.json fehlt, ist leer oder beschaedigt - die Zweitschrift der IRK-Schluessel bleibt unveraendert."
+elif bl_json_objekt "$NETZ_IRK"; then
     if zs_hinlegen "$NETZ_IRK" "$NETZ_IRK_ZIEL"; then
         echo "<INFO> Zweitschrift der IRK-Schluessel angelegt (0600)."
     else
@@ -389,7 +403,9 @@ fi
 # Gruppe 33 (1.3.29): Zweitschrift von bindkey.json (Bind-Keys der Xiaomi-Thermometer) - wie irk.json, 0600.
 NETZ_BK="$NETZ_CFG/bindkey.json"
 NETZ_BK_ZIEL="$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.bindkey.json"
-if bl_json_objekt "$NETZ_BK"; then
+if bl_schluessel_verloren bindkey.json; then
+    echo "<WARNING> bindkey.json fehlt, ist leer oder beschaedigt - die Zweitschrift der Bind-Keys bleibt unveraendert."
+elif bl_json_objekt "$NETZ_BK"; then
     if zs_hinlegen "$NETZ_BK" "$NETZ_BK_ZIEL"; then
         echo "<INFO> Zweitschrift der Bind-Keys angelegt (0600)."
     else

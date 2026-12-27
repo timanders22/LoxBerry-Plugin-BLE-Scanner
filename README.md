@@ -1,11 +1,21 @@
 # LoxBerry-Plugin BLE-Scanner NG
 
-Version 1.3.53
+Version 1.3.54
 
 Erkennt Bluetooth-Low-Energy-Geräte in Reichweite und meldet dem Loxone
 Miniserver, ob ein hinterlegter Tag anwesend ist — samt Signalstärke,
 Zeitstempel und, wo das Gerät sie mitsendet, Temperatur, Luftfeuchte und
 Batteriestand. Typischer Einsatz: Schlüsselanhänger als Anwesenheitserkennung.
+
+## Neu in 1.3.54
+
+- **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: der Dienst und das Alter seines letzten Lebenszeichens, der Zugriff auf den Bluetooth-Adapter und der Empfang, die Verbindung zum MQTT-Broker, Thermometer ohne Messwert oder mit falschem Bind-Key, die Dateien mit den Schlüsseln und die Haken im MQTT-Gateway V2. Zu sehen ist das in LoxBerry unter *Healthcheck*.
+- Fehlt in der `general.json` die Angabe, ob das MQTT-Gateway von selbst startet (LoxBerry 3.0), gilt es jetzt wie bei LoxBerry selbst als eingeschaltet. Bisher meldete das Plugin dort zu Unrecht, das Gateway sei aus.
+- Fehlt die Einstellungsdatei oder eine der Schlüsseldateien (`bindkey.json`, `irk.json`) oder ist sie leer oder beschädigt, etwa nach einem Stromausfall, holt das Öffnen der Plugin-Seite sie aus der Zweitschrift zurück und sagt es. Bisher zeigte die Seite dann die Werkseinstellungen, und schon eine Sprachansage konnte auch die Zweitschrift damit überschreiben. Auch eine Aktualisierung überschreibt die Zweitschrift dann nicht mehr.
+- Bricht eine Aktualisierung ab, liegen danach die mitgelieferten Werkseinstellungen im Konfigurationsordner. Das Plugin erkennt das jetzt und holt die eigenen Einstellungen aus der Zweitschrift zurück. Bisher galten dann die Werkseinstellungen.
+- Während einer Aktualisierung fassen „Starten“ und „Neu starten“ den Dienst nicht an und sagen es. Die Installation startet ihn am Ende selbst, wenn er vorher lief; „Anhalten“ wirkt weiterhin und gilt auch danach.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
 
 ## Neu in 1.3.53
 

@@ -1,6 +1,11 @@
 #!/bin/sh
 
 # To use important variables from command line use the following code:
+# [upgrade_daten] Argumente des Installers festhalten und den Baustein laden; am Ende raeumt er den Stand
+# [upgrade_daten] fuer den Abbruchfall ab.
+UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
+[ -f "$(dirname "$0")/upgrade_daten.sh" ] && . "$(dirname "$0")/upgrade_daten.sh"
+
 COMMAND=$0    # Zero argument is shell command
 PTEMPDIR=$1   # NICHT der Auspackordner: $1 ist eine zehnstellige Zufallskennung; der Ordner steht in $6
               # bzw. im Arbeitsverzeichnis (Regeln/06 Z. 276-277; Gruppe 13, E4). Unbenutzt.
@@ -41,6 +46,7 @@ else
         return 0
     }
     bl_cfg_traegt_inhalt() { [ -s "$1" ] && grep -q '^[[:space:]]*\[CONFIG\]' "$1" 2>/dev/null; }
+    bl_cfg_ist_vorgabe() { return 1; }
     bl_wurzel_gilt() {
         case "$2" in ''|*/*|*..*) return 1 ;; esac
         [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ] && [ -f "$1/config/system/general.json" ]
@@ -160,6 +166,22 @@ if [ -d "$SICHER" ]; then
             echo "<WARNING> Die gesicherte Konfiguration ist unvollstaendig und liess sich nicht beiseitelegen - sie wird NICHT zurueckgespielt und bleibt unter $SICHER liegen."
         fi
     fi
+    BL_WERK="${6:-$(pwd)}/config/ble_scanner_ng.cfg"
+    if bl_cfg_ist_vorgabe "$SICHER/ble_scanner_ng.cfg" "$BL_WERK" && bl_cfg_traegt_inhalt "$PCONFIG/ble_scanner_ng.cfg" \
+            && ! bl_cfg_ist_vorgabe "$PCONFIG/ble_scanner_ng.cfg" "$BL_WERK"; then
+        rm -f "$SICHER/ble_scanner_ng.cfg"
+        echo "<WARNING> Die gesicherte Konfiguration war die mitgelieferte Vorgabe; es gilt der Stand der Zweitschrift."
+    fi
+    # Eine beschaedigte Schluesseldatei verdraengt die eben aus der Zweitschrift geholte nicht.
+    for bl_f in irk.json bindkey.json; do
+        if [ -e "$SICHER/$bl_f" ] && ! bl_json_objekt "$SICHER/$bl_f" && bl_json_objekt "$PCONFIG/$bl_f"; then
+            mv -f "$SICHER/$bl_f" "$SICHER/$bl_f.kaputt" 2>/dev/null && chmod 0600 "$SICHER/$bl_f.kaputt" 2>/dev/null
+            echo "<WARNING> Die gesicherte $bl_f ist beschaedigt; es gilt der Stand der Zweitschrift."
+        elif [ -e "$SICHER/$bl_f" ] && ! grep -q '"' "$SICHER/$bl_f" && bl_json_objekt "$PCONFIG/$bl_f" && grep -q '"' "$PCONFIG/$bl_f"; then
+            rm -f "$SICHER/$bl_f"
+            echo "<WARNING> Die gesicherte $bl_f ist leer; es gilt der Stand der Zweitschrift."
+        fi
+    done
     echo "<INFO> Restoring config files $SICHER/ -> $PCONFIG/"
     mkdir -p "$PCONFIG"
     if [ -f "$SICHER/ble_scanner_ng.cfg" ] && ! bl_cfg_traegt_inhalt "$SICHER/ble_scanner_ng.cfg"; then
@@ -256,7 +278,7 @@ dienst_starten() {
     mkdir -p "$PLOG" "$PDATA" 2>/dev/null
     # Nur in die Startdatei (seit 1.3.20, C5) - das Protokoll oeffnet der
     # Dienst selbst.
-    [ -e "$PLOG/ble_scanner_ng_start.log" ] || : > "$PLOG/ble_scanner_ng_start.log"
+    [ -e "$PLOG/ble_scanner_ng_start.log" ] || true > "$PLOG/ble_scanner_ng_start.log"
     nohup "$PBIN/ble_scanner_ng.py" >> "$PLOG/ble_scanner_ng_start.log" 2>&1 &
     echo $! > "$PDATA/dienst.pid"
     # Drei Sekunden (Regeln/03).
@@ -388,4 +410,6 @@ else
     echo "<INFO> Abo eintragen - ohne das kommt am Miniserver nichts an."
 fi
 
+# [upgrade_daten] Alles ist zurueckgespielt: den Stand fuer den Abbruchfall abraeumen.
+if command -v upgrade_daten_fertig >/dev/null 2>&1; then upgrade_daten_fertig "$UPGD_ORDNER" "$UPGD_WURZEL"; fi
 exit 0

@@ -10,6 +10,7 @@ require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.3.50, Regeln/07)
 require_once __DIR__ . '/ms_tls.php';
 require_once __DIR__ . '/uhrabgleich.php';   // gemeinsames Uhrmodul (Frage 95), Abschrift von Werkzeuge/gemeinsam/uhrabgleich.php
+require_once __DIR__ . '/gesund.php';
 /**
  * BLE-Scanner NG - gemeinsame Hilfsfunktionen
  *
@@ -1058,6 +1059,7 @@ function bl_datei_schreiben($ziel, $inhalt, $rechte = 0640)
  */
 function bl_config_write($werte, $tags)
 {
+    if (bl_schreiben_gesperrt('ble_scanner_ng.cfg')) { return false; }
     $file = bl_paths()['config'];
     @mkdir(dirname($file), 0775, true);
     $txt = "; BLE-Scanner NG\n; Geschrieben von der Plugin-Oberflaeche.\n\n[CONFIG]\n";
@@ -1130,7 +1132,8 @@ function bl_config_vervollstaendigen($datei = null)
         return array('stand' => 'ohne_datei', 'schluessel' => array());
     }
     $txt = @file_get_contents($file);
-    if (!is_string($txt) || $txt === '' || preg_match('/^[ \t]*\[CONFIG\]/m', $txt) !== 1) {
+    if (!is_string($txt) || $txt === '' || preg_match('/^[ \t]*\[CONFIG\]/m', $txt) !== 1
+        || ($datei === null && bl_schreiben_gesperrt('ble_scanner_ng.cfg'))) {
         return array('stand' => 'ohne_merkwort', 'schluessel' => array());
     }
     $zeilen = preg_split('/(?<=\n)/', $txt, -1, PREG_SPLIT_NO_EMPTY);
@@ -1414,6 +1417,13 @@ function bl_dienst_pid()
     return $pids[0];
 }
 
+/** Unter der Update-Marke: der Satz fuer die Seite, sonst ''. */
+function bl_dienst_sperre($befehl = 'restart')
+{
+    $p = bl_paths();
+    return gesund_dienst_sperre($p['home'], $p['plugin'], $befehl);
+}
+
 /** Dienst starten, stoppen, neu starten. */
 function bl_dienst($aktion)
 {
@@ -1423,6 +1433,8 @@ function bl_dienst($aktion)
     if ($p['home'] === '') {
         return bl_archiv_text();
     }
+    $sperre = bl_dienst_sperre($aktion);
+    if ($sperre !== '') { return $sperre; }
     $skript = $p['bindir'] . '/ble_scanner_ng.py';
     $datei = bl_pid_datei();
     $meldungen = array();
@@ -1661,8 +1673,8 @@ function bl_mqtt_broker()
  * Steht das MQTT-Gateway auf Autostart?
  * true / false / null (keine Angabe).
  *
- * Der Schluessel heisst Gatewayautostart. Ein 'Mqtt.Autostart' gibt es
- * nicht - eine Pruefung darauf warnt immer.
+ * Der Schluessel heisst Gatewayautostart. Fehlt er (LoxBerry 3.0), startet
+ * das Gateway von selbst (gesund_autostart()).
  */
 function bl_mqtt_autostart()
 {
@@ -1677,7 +1689,7 @@ function bl_mqtt_autostart()
     if (!is_array($j) || !isset($j['Mqtt'])) {
         return null;
     }
-    return !empty($j['Mqtt']['Gatewayautostart']);
+    return gesund_autostart(isset($j['Mqtt']['Gatewayautostart']) ? $j['Mqtt']['Gatewayautostart'] : null);
 }
 
 /**
@@ -3398,6 +3410,7 @@ function bl_ansage_flanke($anlass, $gestoert, $name = '', $frist = 0, $jetzt = n
 function bl_ansage_zeile($t)
 {
     $f = bl_log_file();
+    if ($f === '' && bl_paths()['home'] !== '') { $f = bl_paths()['logdir'] . '/ble_scanner_ng.log'; }
     if ($f !== '' && is_dir(dirname($f))) { @file_put_contents($f, date('Y-m-d H:i:s') . ' Oberflaeche: ' . $t . "\n", FILE_APPEND | LOCK_EX); }
 }
 
@@ -3846,8 +3859,88 @@ function bl_zweitschrift_ziehen($name, $inhalt)
     if (bl_datei_schreiben($z, $inhalt, 0600)) {
         return true;
     }
+    if (substr($name, -5) === '.json') { @unlink($z); }     // sonst kaeme ein geloeschter Schluessel spaeter wieder
     bl_ansage_zeile('Zweitschrift ' . $name . ' liess sich nicht schreiben.');
     return false;
+}
+
+/** Lage einer Datei mit Zweitschrift wie gesund_konfig_lage(): 0 fehlt oder leer, 1 traegt Inhalt, 2 beschaedigt, 3 nicht
+ *  lesbar. Die Einstellungen brauchen dazu, wie in bl_cfg_traegt_inhalt(), [CONFIG] und den Zeilenumbruch am Ende. */
+function bl_datei_lage($datei)
+{
+    clearstatcache(true, $datei);
+    $l = gesund_konfig_lage($datei);
+    if ($l === 1 && substr($datei, -4) === '.cfg') {
+        $s = (string) @file_get_contents($datei);
+        if (substr($s, -1) !== "\n" || preg_match('/^\s*\[CONFIG\]\s*$/m', $s) !== 1) { return 2; }
+    }
+    return $l;
+}
+
+/** Stehen in dieser Einstellungsdatei nur die Werkseinstellungen und kein Tag? */
+function bl_cfg_ist_vorgabe($datei)
+{
+    list($werte, $tags) = bl_config_read($datei);
+    return !$tags && !array_diff_assoc($werte, array('bthome' => $werte['bthome']) + bl_defaults());
+}
+
+/** Traegt die Datei keinen Inhalt oder nur die Werkseinstellungen, ihre Zweitschrift aber eigene Angaben? */
+function bl_datei_verloren($name)
+{
+    $z = bl_zweitschrift_pfad($name);
+    if ($z === '' || bl_datei_lage($z) !== 1) { return false; }
+    $datei = bl_paths()['configdir'] . '/' . $name;
+    return bl_datei_lage($datei) !== 1
+        || (substr($name, -4) === '.cfg' && bl_cfg_ist_vorgabe($datei) && !bl_cfg_ist_vorgabe($z));
+}
+
+/** Eine verlorene Datei wird nicht neu geschrieben: Der neue Stand bestuende aus Vorgaben und zoege die Zweitschrift nach. */
+function bl_schreiben_gesperrt($name)
+{
+    static $gesagt = array();
+    if (!bl_datei_verloren($name)) { return false; }
+    if (!isset($gesagt[$name])) {
+        $gesagt[$name] = true;
+        bl_ansage_zeile($name . ' fehlt, ist leer oder beschaedigt oder traegt nur die Werkseinstellungen und wurde nicht neu geschrieben; das Oeffnen der '
+            . 'Plugin-Seite holt den Stand der Zweitschrift zurueck.');
+    }
+    return true;
+}
+
+/**
+ * Verlorene Dateien aus ihrer Zweitschrift zurueckholen, Byte fuer Byte. Nur fuer index.php, vor dem ersten Lesen.
+ * Rueckgabe (auch bl_geheilt()): array('geheilt' => Namen, 'fehler' => Namen).
+ */
+function bl_zweitschriften_heilen()
+{
+    $erg = array('geheilt' => array(), 'fehler' => array());
+    if (bl_upgrade_laeuft()) { return $erg; }
+    $p = bl_paths();
+    foreach (array('ble_scanner_ng.cfg', 'bindkey.json', 'irk.json') as $name) {
+        $datei = $p['configdir'] . '/' . $name;
+        $lage = bl_datei_lage($datei);
+        if ($lage === 3 || !bl_datei_verloren($name)) { continue; }
+        $inhalt = @file_get_contents(bl_zweitschrift_pfad($name));
+        if (!is_string($inhalt) || !is_dir($p['configdir'])
+            || ($lage === 2 && !bl_datei_schreiben($datei . '.kaputt', (string) @file_get_contents($datei), 0600))
+            || !bl_datei_schreiben($datei, $inhalt, 0600)) {
+            $erg['fehler'][] = $name;
+            continue;
+        }
+        $erg['geheilt'][] = $name;
+        bl_ansage_zeile($name . ' fehlte, war leer oder beschaedigt oder trug nur die Werkseinstellungen und wurde aus der Zweitschrift zurueckgeholt.'
+            . ($lage === 2 ? ' Der vorherige Stand liegt als ' . $name . '.kaputt daneben.' : ''));
+    }
+    // Der Dienst liest die Schluesseldateien neu, wenn sich die Zeit der Einstellungsdatei aendert.
+    if ($erg['geheilt'] && is_file($p['config'])) { @touch($p['config']); }
+    return bl_geheilt($erg);
+}
+
+function bl_geheilt($neu = null)
+{
+    static $erg = array('geheilt' => array(), 'fehler' => array());
+    if ($neu !== null) { $erg = $neu; }
+    return $erg;
 }
 
 /**
@@ -4412,7 +4505,7 @@ function bl_irk_lesen()
 function bl_irk_schreiben($tab)
 {
     $f = bl_irk_datei();
-    if (bl_paths()['home'] === '' && !is_dir(dirname($f))) {
+    if ((bl_paths()['home'] === '' && !is_dir(dirname($f))) || bl_schreiben_gesperrt('irk.json')) {
         return false;
     }
     ksort($tab);
@@ -4684,74 +4777,16 @@ function bl_muster_themen_eigen($cfg, $tags)
 
 /* ---------------- Gateway V2: Selbsttest der Haken (Nachtwelle N4, 1.3.30) ---------------- */
 
-/**
- * Die Abos des MQTT-Gateways V2 aus config/system/subscriptions.json (Subscriptions[].Id je Thema, Noncached):
- * array(Thema => Noncached ja/nein), null = nicht lesbar. Form wie MGiSmart 1.1.28 mg_v2_abos() und Govee 0.9.30
- * gv_mqtt_v2_haken_lage(); die Datei liest bl_v2_haken_lage().
- */
+/** Die angehakten Themen des MQTT-Gateways V2 (gesund.php): Thema => Noncached, null = nicht lesbar. */
 function bl_v2_abos($daten)
 {
-    if (!is_array($daten)) {
-        return null;
-    }
-    $liste = array();
-    foreach (array('Subscriptions', 'subscriptions') as $s) {
-        if (isset($daten[$s]) && is_array($daten[$s])) {
-            $liste = $daten[$s];
-            break;
-        }
-    }
-    $abo = array();
-    foreach ($liste as $e) {
-        if (!is_array($e)) {
-            continue;
-        }
-        $id = '';
-        foreach (array('Id', 'id', 'Topic', 'topic') as $k) {
-            if (isset($e[$k]) && is_string($e[$k])) {
-                $id = $e[$k];
-                break;
-            }
-        }
-        if ($id === '') {
-            continue;
-        }
-        $nc = false;
-        foreach (array('Noncached', 'noncached') as $k) {
-            if (isset($e[$k])) {
-                $nc = ($e[$k] === true || in_array(strtolower(trim((string) $e[$k])), array('1', 'true', 'yes', 'on'), true));
-            }
-        }
-        $abo[$id] = $nc;
-    }
-    return $abo;
+    return gesund_abos($daten);
 }
 
-/**
- * Soll gegen Ist, rein (liest nichts): array(1|0, fehlt[], noncached_fehlt[], noncached_zu_viel[], angehakt, soll).
- * Soll je Zeile array('thema' => volles Thema, 'name' => Gateway-Name, 'noncached' => bool). Noncached wird in
- * beide Richtungen verglichen: fehlt es, reicht das Gateway einen gleichen Wert nicht weiter; steht es zu viel, geht
- * jeder Wert erneut an den Miniserver.
- */
+/** Soll gegen Ist (gesund.php): array(1|0, fehlt, noncached_fehlt, noncached_zu_viel, angehakt, soll). */
 function bl_v2_haken_abgleich(array $soll, array $abo)
 {
-    $fehlt = array();
-    $nc_fehlt = array();
-    $nc_zuviel = array();
-    $da = 0;
-    foreach ($soll as $e) {
-        if (!array_key_exists($e['thema'], $abo)) {
-            $fehlt[] = $e['name'];
-            continue;
-        }
-        $da++;
-        if ($e['noncached'] && !$abo[$e['thema']]) {
-            $nc_fehlt[] = $e['name'];
-        } elseif (!$e['noncached'] && $abo[$e['thema']]) {
-            $nc_zuviel[] = $e['name'];
-        }
-    }
-    return array(($fehlt || $nc_fehlt || $nc_zuviel) ? 0 : 1, $fehlt, $nc_fehlt, $nc_zuviel, $da, count($soll));
+    return gesund_haken_abgleich($soll, $abo);
 }
 
 /**
@@ -4814,6 +4849,75 @@ function bl_v2_haken_lage($cfg, $tags)
         $txt .= ' ' . sprintf(bl_t('TEST.V2_NC_ZUVIEL'), implode(', ', $nc_zuviel));
     }
     return array($ok, $txt);
+}
+
+/** Healthcheck: was das frische Abbild des Dienstes meldet. $seit: Laufzeit des Dienstes in s oder -1. */
+function bl_gesund_abbild($c, $seit)
+{
+    $st = bl_status();
+    $b = array();
+    $hoch = gesund_hochfahren('DIENST_FOLGT') !== null;
+    $still = bl_stille() >= 0 ? bl_stille() : max(0, $seit);
+    // Seit wann der Adapter fehlt, haelt bl_ansage_flanke() fest. Der Wachhund setzt adapter_ok auch bei blosser Stille
+    // zurueck, ohne Flanke und ohne Grund: Dann fehlt der Empfang, nicht der Adapter.
+    $m = gesund_json(bl_paths()['datadir'] . '/ansage_flanke.json');
+    $ohne = !empty($m['ausfall']['z']) && isset($m['ausfall']['s']) ? time() - (int) $m['ausfall']['s'] : -1;
+    if (empty($st['adapter_ok']) && ($ohne >= 0 || !empty($st['stoerung']))) {
+        if ($ohne < 0) { $ohne = $still; }
+        $b[] = array($hoch ? 6 : ($ohne > 600 ? 3 : 4), sprintf(bl_t('GESUND.ADAPTER'), gesund_dauer($ohne)));
+    } elseif ($still > max(3600, 3 * (int) bl_cfg($c, 'wachhund_stille', '300'))) {
+        $b[] = array(4, sprintf(bl_t('GESUND.EMPFANG'), gesund_dauer($still)));
+    }
+    if (bl_cfg($c, 'mqtt', '1') === '1' && empty($st['mqtt_verbunden'])) {
+        $weg = !empty($st['mqtt_letzter_erfolg']) ? time() - (int) $st['mqtt_letzter_erfolg'] : $seit;
+        $b[] = array($hoch ? 6 : ($weg > 3600 ? 3 : 4), sprintf(bl_t('GESUND.BROKER'), gesund_dauer($weg)));
+    }
+    $je = array(2 => array(), 3 => array(), 4 => array(), 5 => array());
+    foreach (bl_zustaende() as $z) {
+        $lage = isset($z['sensor_lage']) ? (int) $z['sensor_lage'] : 0;
+        if ((string) $z['aktiv'] === '1' && isset($je[$lage])) { $je[$lage][] = $z['name'] !== '' ? $z['name'] : bl_t('GESUND.OHNE_NAME'); }
+    }
+    $b[] = gesund_b_stumm($je[4]);
+    if ($je[3]) { $b[] = array(4, sprintf(bl_t('GESUND.BINDKEY'), gesund_aufzaehlung($je[3]))); }
+    $zu = array_merge($je[2], $je[5]);
+    if ($zu) { $b[] = array(6, sprintf(bl_t('GESUND.VERSCHLUESSELT'), gesund_aufzaehlung($zu))); }
+    return $b;
+}
+
+/** Die Fakten fuer den Healthcheck (gesund.php); schreibt nichts. bl_dienst_pid() raeumt auf und gehoert nicht hierher. */
+function bl_gesund_lage()
+{
+    $p = bl_paths();
+    list($c, $tags) = bl_config_read();
+    $bereit = in_array('1', array_column($tags, 'aktiv'), true);
+    $mqtt = bl_cfg($c, 'mqtt', '1') === '1';
+    $push = bl_cfg($c, 'http_push', '0') === '1';
+    $alter = bl_status_alter();
+    $b = array();
+    if (bl_datei_verloren('ble_scanner_ng.cfg')) {
+        $b[] = array(3, gesund_t('KONFIG_FEHLT'));
+    } elseif (!$bereit) {
+        $b[] = array(6, gesund_t('EINRICHTEN') . ' ' . bl_t('BILD.LEER_TAGS'));
+    } else {
+        $laeuft = (bool) bl_dienst_pids();
+        $b[] = gesund_b_dienst(bl_soll_laufen(), $laeuft);
+        if ($laeuft) {
+            $seit = gesund_dateialter($p['pid']);
+            // Der Waechter (cron.05min) startet nach 5 Takten, mindestens 180 s, von selbst neu.
+            $frist = max(600, 5 * (int) bl_cfg($c, 'intervall', '5'));
+            $b[] = gesund_b_alter('LEBEN', $alter, $frist, null, $seit);
+            if ($alter >= 0 && $alter <= $frist) { $b = array_merge($b, bl_gesund_abbild($c, $seit)); }
+        }
+        if (bl_datei_verloren('bindkey.json') || bl_datei_verloren('irk.json')) {
+            $b[] = array(3, gesund_t('KONFIG_FEHLT'));
+        } elseif (bl_schluesseldateien_kaputt()) {
+            $b[] = array(4, bl_t('GESUND.SCHLUESSEL'));
+        }
+        if ($push) { $b[] = gesund_b_miniserver((bool) bl_miniserver($c)); }
+        if (!$mqtt && !$push) { $b[] = array(6, bl_t('GESUND.KEIN_WEG')); }
+    }
+    return array('bereit' => $bereit, 'befunde' => $b, 'gut' => gesund_gut('LEBEN', $alter),
+        'mqtt' => $mqtt ? 'broker' : '', 'haken' => $mqtt ? bl_v2_haken_soll($c, $tags) : null);
 }
 
 /* ---------------- Befehle fuer Loxone (Entwurf 3.2, 3.7; Musterprojekt Abschnitt 6) ---------------- */
@@ -5585,7 +5689,7 @@ function bl_bindkey_lesen()
 function bl_bindkey_schreiben($tab)
 {
     $f = bl_bindkey_datei();
-    if (bl_paths()['home'] === '' && !is_dir(dirname($f))) {
+    if ((bl_paths()['home'] === '' && !is_dir(dirname($f))) || bl_schreiben_gesperrt('bindkey.json')) {
         return false;
     }
     ksort($tab);

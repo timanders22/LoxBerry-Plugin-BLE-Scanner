@@ -93,6 +93,12 @@ bl_cfg_traegt_inhalt() {
     return 0
 }
 
+# Stehen in $1 nur Einstellungen, die wortgleich auch in der mitgelieferten Datei $2 stehen?
+bl_cfg_ist_vorgabe() {
+    [ -s "$1" ] && [ -s "$2" ] || return 1
+    ! grep -v '^[[:space:]]*[;#]' "$1" | grep '=' | grep -qvxFf "$2"
+}
+
 # 1.3.36 (Fremdpruefung 09.11.2026): Ist $1 ein JSON-Objekt? Mit python3 wirklich geladen - eine abgeschnittene Datei,
 # die mit "{" beginnt, gilt nicht. Ohne python3 der bisherige Rueckfall: erstes Byte "{" und "}" in den letzten drei.
 # Gebraucht fuer irk.json und bindkey.json in preupgrade.sh (Zweitschrift anlegen) und postinstall.sh (zurueckspielen).
@@ -132,6 +138,13 @@ if [ "${BL_HAKEN_LADEN:-}" != "1" ] && [ "${1:-}" = "--selbsttest" ]; then
         bl_cfg_traegt_inhalt "$bl_st_d/$bl_st_x.cfg" && bl_st_r=0 || bl_st_r=1
         case "$bl_st_x" in gut) bl_st_s=0 ;; *) bl_st_s=1 ;; esac
         bl_st "bl_cfg_traegt_inhalt $bl_st_x" "$bl_st_s" "$bl_st_r"
+    done
+    printf '; Kopf\n\n[CONFIG]\nadapter=hci0\nmqtt=1\n' > "$bl_st_d/werk.cfg"
+    printf '[CONFIG]\nadapter=hci0\ntag1=AA:BB:CC:DD:EE:FF|1|Schluessel\n' > "$bl_st_d/eigen.cfg"
+    for bl_st_x in werk gut eigen leer fehlt; do
+        bl_cfg_ist_vorgabe "$bl_st_d/$bl_st_x.cfg" "$bl_st_d/werk.cfg" && bl_st_r=0 || bl_st_r=1
+        case "$bl_st_x" in werk|gut) bl_st_s=0 ;; *) bl_st_s=1 ;; esac
+        bl_st "bl_cfg_ist_vorgabe $bl_st_x" "$bl_st_s" "$bl_st_r"
     done
     printf '{"tag1": "00112233445566778899aabbccddeeff"}\n' > "$bl_st_d/gut.json"
     printf '{"tag1": "001122' > "$bl_st_d/halb.json"

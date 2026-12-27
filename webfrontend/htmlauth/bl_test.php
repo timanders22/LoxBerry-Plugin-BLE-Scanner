@@ -265,6 +265,9 @@ function bl_konfig_lage()
 {
     $f = bl_paths()['config'];
     clearstatcache(true, $f);
+    if (bl_geheilt()['geheilt']) {
+        return array(false, sprintf(bl_t('TEXT.ZWEIT_GEHEILT'), implode(', ', bl_geheilt()['geheilt'])));
+    }
     if (!is_file($f)) {
         return array(false, sprintf(bl_t('PRUEF.KONFIG_FEHLT'), $f));
     }
