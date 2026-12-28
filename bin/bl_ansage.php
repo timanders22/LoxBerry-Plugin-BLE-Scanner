@@ -2,7 +2,7 @@
 /**
  * BLE-Scanner NG - Bruecke vom Dienst zur gemeinsamen Sprachausgabe (seit 1.3.31).
  * Aufruf: php bl_ansage.php <anlass> <0|1> <pluginordner> [name] [frist]. Anlaesse: 'ausfall'. Legt nur hin und kehrt sofort zurueck; es spricht ein eigener Vorgang.
- * Ausgabe: eine ASCII-Zeile, nie ein Text oder Token. Rueckgabe 0 gelegt oder nichts zu tun, 1 nicht ausfuehrbar.
+ * Ausgabe: eine ASCII-Zeile, nie ein Text oder Token; WARTET=1: Eine Meldung wartet auf den Broker oder das Ende der Sperre. Rueckgabe 0 gelegt oder nichts zu tun, 1 nicht ausfuehrbar.
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -40,5 +40,7 @@ if (!is_file($bl_lib)) {
 putenv('LBHOMEDIR=' . $bl_h);
 putenv('LBPPLUGINDIR=' . $bl_o);
 require_once $bl_lib;
-echo 'ANSAGE;STAND=1;KENNUNG=' . strtoupper((string) bl_ansage_flanke($bl_a, $bl_g === '1', $bl_n, $bl_f)) . "\n";
+$bl_e = bl_ansage_flanke($bl_a, bl_bereit() ? $bl_g === '1' : null, $bl_n, $bl_f);
+$bl_w = strpos((string) @file_get_contents(meld_ort(bl_paths()['datadir'] . '/meldung_stand.json')), '"o":') !== false;
+echo 'ANSAGE;STAND=1;KENNUNG=' . strtoupper((string) $bl_e) . ($bl_w ? ';WARTET=1' : '') . "\n";
 exit(0);

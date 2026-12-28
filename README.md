@@ -1,11 +1,23 @@
 # LoxBerry-Plugin BLE-Scanner NG
 
-Version 1.3.54
+Version 1.3.55
 
 Erkennt Bluetooth-Low-Energy-Geräte in Reichweite und meldet dem Loxone
 Miniserver, ob ein hinterlegter Tag anwesend ist — samt Signalstärke,
 Zeitstempel und, wo das Gerät sie mitsendet, Temperatur, Luftfeuchte und
 Batteriestand. Typischer Einsatz: Schlüsselanhänger als Anwesenheitserkennung.
+
+## Neu in 1.3.55
+
+- **Behoben – „ausgefallen“ zu früh gemeldet:** Wurde der Dienst neu gestartet, während der Bluetooth-Adapter kurz weg war, galt der Ausfall als nie beendet. Wochen später meldete das Plugin schon den nächsten kurzen Aussetzer sofort statt erst nach fünf Minuten. Die fünf Minuten zählen jetzt nur noch beobachtete Zeit.
+- **Behoben – fehlende Entwarnung:** Kam der Adapter nach einem gemeldeten Ausfall erst mit einem Neustart zurück, blieb „wieder in Ordnung“ aus. Jetzt meldet der Dienst die Rückkehr, sobald die Suche nach dem Start läuft.
+- **Behoben – Ausfall ohne eingerichteten Tag:** Ist kein Tag aktiv, meldet das Plugin weder einen Ausfall des Scanners noch seine Rückkehr. Der Healthcheck sagte in diesem Fall schon bisher nur „Noch nicht eingerichtet“.
+- **Behoben – Ausfall im laufenden Betrieb blieb stumm:** Antwortete Bluetooth nicht mehr, etwa weil der Adapter abgezogen oder gesperrt war oder `bluetoothd` stand, versuchte der Dienst nur, sich neu zu verbinden. Jetzt meldet er nach fünf Minuten „Der Bluetooth-Scanner ist ausgefallen“. `server/ok` und `server/adapter_ok` gehen in diesem Fall sofort auf 0, bis wieder ein Gerät empfangen wird; bisher blieben beide auf 1. Den Grund zeigt der Reiter *Test*. Das gilt, solange „Adapter wiederbeleben, wenn nichts mehr ankommt“ eingeschaltet ist, und das ist es ab Werk.
+- **Behoben – Dienst angehalten:** Wurde der Dienst mit dem Knopf angehalten, während der Scanner als ausgefallen gemeldet war, blieb ein andauernder Ausfall nach dem nächsten Start stumm, und nach einem behobenen kam Tage später noch „läuft wieder“. Mit dem Anhalten ist die Meldung jetzt erledigt: Ein andauernder Ausfall wird nach fünf Minuten neu gemeldet, eine Entwarnung kommt nicht mehr. Nach einem Neustart des Dienstes oder einem Update gilt eine gemeldete Störung wie bisher als gemeldet.
+- **Behoben – Entwarnung ging verloren:** Ließ sich „läuft wieder“ in dem Augenblick nicht weitergeben, etwa weil der LoxBerry überlastet war, blieb die Entwarnung aus und der nächste Ausfall ebenfalls. Jetzt versucht es das Plugin erneut, erst nach einer Minute, dann in wachsendem Abstand bis zu einer Viertelstunde.
+- **Ansagen und SignalBot:** Hat sich eine Störung schon erledigt, bevor die Meldung hinausgeht, wird sie nicht mehr gesendet. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen. Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus. Wer die Ansage ausschaltet, während eine Meldung noch auf das Ende der Sperre wartet, bekommt sie über SignalBot, sofern das eingeschaltet ist.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+- **SignalBot ohne Broker:** Ist der MQTT-Broker gerade nicht erreichbar, holt das Plugin die Meldung nach, sobald er wieder da ist, auch die Entwarnung. Bisher ging sie verloren.
 
 ## Neu in 1.3.54
 

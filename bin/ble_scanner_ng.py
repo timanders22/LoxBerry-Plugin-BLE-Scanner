@@ -122,26 +122,30 @@ _log_einrichten()
 log = logging.getLogger("ble_scanner_ng")
 
 
-_ANSAGE_STAND = {}
+_ANSAGE_STAND = {}     # Anlass|Name -> [gestoert, letzter Ruf, Abstand zum naechsten (None: keiner mehr noetig)]
 
 
 def ansage_lage(anlass, gestoert, name="", frist=0):
     """Seit 1.3.31: den Zustand eines Anlasses an bl_ansage.php geben. Ausgabeart, Nachtruhe, Sperre und Schalter prueft die gemeinsame Sprachausgabe.
-    Die Flanke und den ersten Lauf merkt die Bruecke. name: nur fuer die Unterscheidung, nie eine Geraetekennung im Satz. Ein Fehler stoert den Dienst nicht."""
+    Die Flanke und den ersten Lauf merkt die Bruecke. name: nur fuer die Unterscheidung, nie eine Geraetekennung im Satz. Ein Fehler stoert den Dienst nicht.
+    In jedem Takt rufen: Gestoert geht jede Minute hinaus, in Ordnung beim Wechsel und danach, bis die Bruecke geantwortet hat und nichts mehr wartet."""
     schluessel = anlass + "|" + name
     alt = _ANSAGE_STAND.get(schluessel)
     jetzt = time.monotonic()
-    if alt is not None and alt[0] == bool(gestoert) and (not gestoert or jetzt - alt[1] < 60):
+    neu = alt is None or alt[0] != bool(gestoert)
+    if not neu and (alt[2] is None or jetzt - alt[1] < alt[2]):
         return
-    _ANSAGE_STAND[schluessel] = (bool(gestoert), jetzt)
+    stand = _ANSAGE_STAND[schluessel] = [bool(gestoert), jetzt, 60 if neu or gestoert else min(900, 2 * alt[2])]
     pfad = os.path.dirname(os.path.abspath(__file__))
     aufruf = ["php", os.path.join(pfad, "bl_ansage.php"), anlass, "1" if gestoert else "0", os.path.basename(pfad), name, str(int(frist))]
 
     def laufen():
         try:
-            subprocess.run(aufruf, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+            antwort = subprocess.run(aufruf, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=False).stdout
         except (OSError, subprocess.SubprocessError):
-            pass
+            return
+        if b"ANSAGE;STAND=1" in antwort and not neu and not gestoert:
+            stand[2] = 60 if b";WARTET=1" in antwort else None
 
     threading.Thread(target=laufen, name="ansage", daemon=True).start()
 
@@ -1128,6 +1132,7 @@ class Dienst:
         self.stille = (0.0, 0.0)
         self.haus_karenz = False
         self.wachhund_stufe = 0
+        self.bluez_fehler = ""            # Grund der letzten gescheiterten Neuverbindung
         self.letzte_wiederbelebung = 0.0
         self.suchfilter = 0
         self.batterie_zuletzt = ""        # Datum des letzten Batterielaufs
@@ -3111,11 +3116,12 @@ class Dienst:
         die zuletzt gemessenen Werte nicht ueberschreiben, sonst hiesse ein
         unerreichbares BlueZ "alle abwesend".
         """
+        neu = self.adapter_ok
         self.adapter_ok = False
         self.stoerung = str(grund)
         ansage_lage("ausfall", True, "", 300)     # nur der Ausfall des Scanners, nie Ankunft oder Anwesenheit
-        self._senden("server/ok", 0, erzwingen=True)
-        self._senden("server/adapter_ok", 0, erzwingen=True)
+        self._senden("server/ok", 0, erzwingen=True, abstand=30, wechsel=neu)
+        self._senden("server/adapter_ok", 0, erzwingen=True, abstand=30, wechsel=neu)
         self._senden("server/ts", int(time.time()), erzwingen=True, abstand=30)
         # Gruppe 13: das Lebenszeichen laeuft weiter - "Adapter blind" meldet server/ok, nicht
         # das Ausbleiben von status/zaehler.
@@ -3239,7 +3245,9 @@ class Dienst:
             self.suchfilter = self.bluez.suche_starten(self._zahl("discovery_rssi", 0))
         except gem.BlueZFehlt as fehler:
             log.error("BlueZ ist nach %s nicht wieder zu erreichen: %s", anlass, fehler)
+            self.bluez_fehler = str(fehler)
             return False
+        self.bluez_fehler = ""
         log.info("Verbindung zu BlueZ neu aufgebaut (%s) - die Suche laeuft wieder.", anlass)
         self.wachhund_stufe = 0
         return True
@@ -3278,7 +3286,8 @@ class Dienst:
         # falls er aus ist, und startet die Suche, falls sie steht.
         sucht = self.bluez.sucht()
         if sucht is None:
-            self.bluez_neu_verbinden("die Suche liess sich nicht abfragen")
+            if not self.bluez_neu_verbinden("die Suche liess sich nicht abfragen"):
+                self.stoerung_melden(self.bluez_fehler or "BlueZ antwortet nicht")
             return
 
         # Stufe 1: hat ein anderes Programm die Suche beendet?
@@ -3286,7 +3295,8 @@ class Dienst:
             log.warning("Die Suche steht - sie wird neu gestartet. (Ein anderes "
                         "Programm kann sie beendet haben; BlueZ laesst nur eine "
                         "Suche gleichzeitig zu.)")
-            self._suche_starten("die Suche stand")
+            if not self._suche_starten("die Suche stand"):
+                self.stoerung_melden(self.bluez_fehler or "BlueZ antwortet nicht")
             return
 
         if self.letzte_sichtung_mono is None:
@@ -3527,6 +3537,8 @@ class Dienst:
                 self.suchfilter = self.bluez.suche_starten(self._zahl("discovery_rssi", 0))
                 log.info("Suche läuft auf %s (Filterstufe %d)",
                          self.cfg.get("adapter", "hci0"), self.suchfilter)
+                if self.adapter_ok:     # ein Ausfall aus dem vorigen Dienstlauf ist vorbei; einen aus diesem meldet sichtung() zurueck
+                    ansage_lage("ausfall", False)
                 return True
             except gem.BlueZFehlt as fehler:
                 log.error("%s", fehler)
@@ -3547,6 +3559,8 @@ class Dienst:
         """Ein Durchlauf: auswerten, melden, aufraeumen. Beide Betriebsarten."""
         self.steuerdatei_lesen()
         self.kalibrierung_pruefen()
+        if self.adapter_ok:
+            ansage_lage("ausfall", False)
 
         # bluetoothd wurde neu gestartet (NameOwnerChanged, seit 1.3.20).
         # Gelingt die Neuverbindung noch nicht, bleibt die Marke stehen, und
